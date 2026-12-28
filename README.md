@@ -5,8 +5,8 @@ A lightweight CRUD playground built with PHP, MySQL, and a modern vanilla-JS int
 ## ✨ Features
 - **Zero-build front end** – pure HTML/CSS/JS served directly by PHP for easy hosting anywhere.
 - **Modern UI/UX** – hero header, form panel with validation, responsive table, loading states, and empty-state messaging.
-- **Auto-refreshing list** – the table updates immediately after each create/delete operation.
-- **REST-style PHP endpoints** – `create`, `read`, and `delete` actions routed via query params.
+- **Auto-refreshing list** – the table updates immediately after every change.
+- **REST-style PHP endpoints** – `create`, `read`, `update`, and `delete` actions routed via query params.
 - **Copy-ready starter** – includes `.gitignore`, setup docs, and SQL snippet to create the backing table.
 
 ## 🧰 Tech Stack
@@ -28,16 +28,10 @@ A lightweight CRUD playground built with PHP, MySQL, and a modern vanilla-JS int
    cd crud-app-php
    ```
 2. **Create the database**
-   ```sql
-   CREATE DATABASE `crud-db` DEFAULT CHARACTER SET utf8mb4;
-   USE `crud-db`;
-   CREATE TABLE `items` (
-       `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-       `name` VARCHAR(255) NOT NULL,
-       `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-   );
+   ```bash
+   mysql -u root -p < schema.sql
    ```
-3. **Configure credentials** (if your MySQL username/password differ) by editing `backend.php`.
+3. **Configure credentials** if yours differ from the local defaults (`root`, no password) with the environment variables `DB_HOST`, `DB_USER`, `DB_PASS` and `DB_NAME`.
 4. **Start a server**
    ```bash
    php -S localhost:8000
@@ -49,13 +43,15 @@ A lightweight CRUD playground built with PHP, MySQL, and a modern vanilla-JS int
 |---------|--------|-----|------|
 | Create  | POST   | `backend.php?action=create` | `name=New%20Item` |
 | Read    | GET    | `backend.php?action=read`  | — |
-| Delete  | GET    | `backend.php?action=delete&id=1` | — |
+| Update  | POST   | `backend.php?action=update` | `id=1&name=New%20Name` |
+| Delete  | POST   | `backend.php?action=delete` | `id=1` |
 
-Responses return JSON arrays for reads and empty bodies for create/delete. Extend the pattern by adding new actions inside `backend.php`.
+Every response is JSON. Errors have a matching HTTP status and an `error` message.
 
 ## 🗂 Project Structure
 ```
 ├── backend.php   # PHP endpoints that talk to MySQL
+├── schema.sql   # Database and table
 ├── index.html    # Markup + JS logic for the SPA-style UI
 ├── styles.css    # Glassmorphism-inspired theme & layout
 ├── README.md

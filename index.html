@@ -14,7 +14,7 @@
         <div class="hero-content">
             <p class="eyebrow">Inventory demo</p>
             <h1>Manage your items with zero setup</h1>
-            <p class="lede">Create, read, and delete entries instantly. The UI auto-refreshes, shows empty states, and feels at home on any screen size.</p>
+            <p class="lede">Create, read, update, and delete entries instantly. The UI auto-refreshes, shows empty states, and feels at home on any screen size.</p>
         </div>
     </header>
 
@@ -29,7 +29,7 @@
             <form id="itemForm" class="item-form" novalidate>
                 <label for="itemName">Item name</label>
                 <div class="input-row">
-                    <input type="text" id="itemName" name="name" placeholder="Try “New keyboard”" autocomplete="off" required>
+                    <input type="text" id="itemName" name="name" placeholder="Try “New keyboard”" autocomplete="off" maxlength="255" required>
                     <button id="submitBtn" type="submit">Add item</button>
                 </div>
                 <p class="helper-text">Press Enter to submit • Items appear at the top</p>
@@ -69,11 +69,13 @@
     </footer>
 
     <script>
-    const API = {
-        read: 'backend.php?action=read',
-        create: 'backend.php?action=create',
-        delete: id => `backend.php?action=delete&id=${id}`
-    };
+    async function api(action, fields) {
+        const options = fields ? { method: 'POST', body: new URLSearchParams(fields) } : undefined;
+        const response = await fetch(`backend.php?action=${action}`, options);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        return data;
+    }
 
     const tableBody = document.querySelector('#itemsTable tbody');
     const emptyState = document.getElementById('emptyState');
@@ -82,81 +84,99 @@
     const submitBtn = document.getElementById('submitBtn');
     const formFeedback = document.getElementById('formFeedback');
 
+    let editingId = null;
+
     async function fetchItems() {
-        toggleLoading(true);
         try {
-            const response = await fetch(API.read);
-            const data = await response.json();
-            renderItems(data);
+            renderItems(await api('read'));
         } catch (error) {
             showFeedback('Unable to fetch items. Please refresh.', 'error');
-        } finally {
-            toggleLoading(false);
         }
     }
 
+    function makeButton(label, className, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = label;
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
     function renderItems(items) {
-        tableBody.innerHTML = '';
-        if (!items.length) {
-            emptyState.hidden = false;
-            itemCount.textContent = '0';
-            return;
+        emptyState.hidden = items.length > 0;
+        itemCount.textContent = items.length;
+        tableBody.replaceChildren(...items.map(renderRow));
+        tableBody.querySelector('.edit-input')?.focus();
+    }
+
+    // Names are set as text, never as HTML, so an item can't inject markup
+    function renderRow(item) {
+        const id = Number(item.id);
+        const row = document.createElement('tr');
+        const idCell = row.insertCell();
+        const nameCell = row.insertCell();
+        const actions = row.insertCell();
+        idCell.textContent = id;
+        actions.className = 'actions';
+
+        if (id !== editingId) {
+            nameCell.textContent = item.name;
+            actions.append(
+                makeButton('Edit', 'ghost', () => { editingId = id; fetchItems(); }),
+                makeButton('Delete', 'ghost danger', () => run('delete', { id }, 'Item deleted.'))
+            );
+            return row;
         }
 
-        emptyState.hidden = true;
-        itemCount.textContent = items.length;
-
-        items.forEach(item => {
-            const row = document.createElement('tr');
-            row.innerHTML = `
-                <td>${item.id}</td>
-                <td>${item.name}</td>
-                <td class="actions">
-                    <button class="ghost danger" data-delete="${item.id}">Delete</button>
-                </td>
-            `;
-            tableBody.appendChild(row);
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'edit-input';
+        input.maxLength = 255;
+        input.value = item.name;
+        input.setAttribute('aria-label', 'Item name');
+        const save = async () => {
+            const name = input.value.trim();
+            if (!name) {
+                showFeedback('Please enter a name before saving.', 'error');
+                return;
+            }
+            if (await run('update', { id, name }, 'Item updated.')) stopEditing();
+        };
+        const stopEditing = () => { editingId = null; fetchItems(); };
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') save();
+            if (event.key === 'Escape') stopEditing();
         });
+        nameCell.append(input);
+        actions.append(makeButton('Save', 'ghost', save), makeButton('Cancel', 'ghost', stopEditing));
+        return row;
+    }
+
+    // Sends a change, says how it went, and reloads the list if it worked
+    async function run(action, fields, message) {
+        toggleLoading(true);
+        try {
+            await api(action, fields);
+            showFeedback(message, 'success');
+            await fetchItems();
+            return true;
+        } catch (error) {
+            showFeedback(error.message || 'Something went wrong. Try again.', 'error');
+            return false;
+        } finally {
+            toggleLoading(false);
+        }
     }
 
     async function handleSubmit(event) {
         event.preventDefault();
-        const formData = new FormData(itemForm);
-        const name = formData.get('name').trim();
-
+        const name = new FormData(itemForm).get('name').trim();
         if (!name) {
             showFeedback('Please enter a name before submitting.', 'error');
             return;
         }
-
-        toggleLoading(true);
-        try {
-            await fetch(API.create, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: new URLSearchParams({ name }).toString()
-            });
-            itemForm.reset();
-            showFeedback('Item added successfully.', 'success');
-            fetchItems();
-        } catch (error) {
-            showFeedback('Unable to add the item. Try again.', 'error');
-        } finally {
-            toggleLoading(false);
-        }
-    }
-
-    async function handleDelete(id) {
-        toggleLoading(true);
-        try {
-            await fetch(API.delete(id));
-            showFeedback('Item deleted.', 'success');
-            fetchItems();
-        } catch (error) {
-            showFeedback('Unable to delete the item.', 'error');
-        } finally {
-            toggleLoading(false);
-        }
+        if (await run('create', { name }, 'Item added successfully.')) itemForm.reset();
     }
 
     function showFeedback(message, type) {
@@ -169,13 +189,6 @@
         submitBtn.disabled = isLoading;
         submitBtn.textContent = isLoading ? 'Working...' : 'Add item';
     }
-
-    tableBody.addEventListener('click', event => {
-        const deleteId = event.target.getAttribute('data-delete');
-        if (deleteId) {
-            handleDelete(deleteId);
-        }
-    });
 
     itemForm.addEventListener('submit', handleSubmit);
     fetchItems();
